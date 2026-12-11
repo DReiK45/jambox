@@ -1,0 +1,1600 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamBox — музыкальная лаборатория: гитары, бас, барабаны и пианино в браузере</title>
+<meta name="description" content="Играйте на акустической и электрогитаре, басу, барабанах и пианино прямо в браузере. Все звуки синтезируются на лету: физическая модель струны, дисторшн, бои, секвенсор, запись в WAV.">
+<style>
+  :root {
+    --bg: #0b0a12;
+    --panel: rgba(24, 20, 38, .78);
+    --panel2: #221d33;
+    --panel3: #2b2440;
+    --line: rgba(160, 120, 255, .18);
+    --txt: #ece7f6;
+    --dim: #9c92b3;
+    --amber: #f0a63c;
+    --red: #e5484d;
+    --green: #4cc38a;
+    --blue: #7cb7f8;
+    --purple: #a06bff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--txt);
+    font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    overflow-x: hidden;
+  }
+  /* фоновые светящиеся пятна */
+  .orb { position: fixed; border-radius: 50%; filter: blur(90px); opacity: .5; z-index: 0; pointer-events: none; }
+  .orb1 { width: 520px; height: 520px; left: -160px; top: -180px;
+          background: radial-gradient(circle, rgba(160,107,255,.35), transparent 70%); }
+  .orb2 { width: 460px; height: 460px; right: -140px; top: 60px;
+          background: radial-gradient(circle, rgba(240,166,60,.22), transparent 70%); }
+  .orb3 { width: 620px; height: 620px; left: 30vw; bottom: -260px;
+          background: radial-gradient(circle, rgba(124,183,248,.18), transparent 70%); }
+
+  #topbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 13px 18px; border-bottom: 1px solid var(--line);
+    background: rgba(20,16,32,.72); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  #logo {
+    font-weight: 800; font-size: 21px; letter-spacing: .5px;
+    background: linear-gradient(90deg, var(--amber), #ff7ab8 55%, var(--purple));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .tabs { display: flex; gap: 5px; flex-wrap: wrap; background: rgba(255,255,255,.05);
+          border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+  .tabs button {
+    border: 0; background: transparent; color: var(--dim);
+    padding: 7px 15px; border-radius: 9px; font: inherit; font-size: 13.5px; cursor: pointer;
+    transition: color .15s, background .15s;
+  }
+  .tabs button:hover { color: var(--txt); }
+  .tabs button.on {
+    color: var(--txt); background: linear-gradient(135deg, rgba(240,166,60,.24), rgba(160,107,255,.24));
+    box-shadow: inset 0 0 0 1px rgba(240,166,60,.45);
+  }
+  .spacer { flex: 1; }
+  #masterWrap { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
+  #masterVol { width: 110px; accent-color: var(--amber); }
+  #recBtn {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--txt);
+    padding: 7px 15px; border-radius: 10px; font: inherit; font-size: 13.5px; cursor: pointer;
+    transition: box-shadow .2s, border-color .2s;
+  }
+  #recBtn.on {
+    background: rgba(229,72,77,.2); border-color: var(--red); color: #ffb3b6;
+    animation: recpulse 1.4s ease-in-out infinite;
+  }
+  @keyframes recpulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(229,72,77,.45); }
+    50% { box-shadow: 0 0 18px 2px rgba(229,72,77,.55); }
+  }
+  #recTime { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; min-width: 44px; }
+
+  main { max-width: 1000px; margin: 0 auto; padding: 16px 16px 70px; position: relative; z-index: 1; }
+
+  #viz {
+    display: block; width: 100%; height: 54px; margin-bottom: 14px;
+    background: linear-gradient(180deg, rgba(34,29,51,.6), rgba(20,16,32,.4));
+    border: 1px solid var(--line); border-radius: 14px;
+  }
+
+  .panel {
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; margin-bottom: 16px;
+    box-shadow: 0 16px 50px rgba(0,0,0,.45);
+    transition: border-color .25s;
+  }
+  .panel:hover { border-color: rgba(160,120,255,.34); }
+  .phead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .phead h2 { font-size: 17.5px; }
+  .phead .sub { color: var(--dim); font-size: 13px; }
+  .phead .tune { margin-left: auto; color: var(--dim); font-size: 12.5px; letter-spacing: .4px; }
+
+  /* ---------- гриф ---------- */
+  #fretboard {
+    display: grid; grid-template-columns: 46px repeat(13, minmax(46px, 1fr));
+    border: 1px solid rgba(0,0,0,.5); border-radius: 12px; overflow: hidden;
+    background:
+      radial-gradient(ellipse 1200px 60px at 50% 0%, rgba(255,220,170,.08), transparent 70%),
+      linear-gradient(180deg, #2e2114, #1d150c);
+    box-shadow: inset 0 0 40px rgba(0,0,0,.55);
+  }
+  .slabel {
+    display: flex; align-items: center; justify-content: center;
+    color: #cbb58f; font-size: 12px; font-weight: 600;
+    background: rgba(0,0,0,.35); border-bottom: 1px solid rgba(0,0,0,.4);
+  }
+  .cell { position: relative; height: 46px; cursor: pointer; }
+  .cell::before {
+    content: ''; position: absolute; top: 0; bottom: 0; right: -1px; width: 2px;
+    background: linear-gradient(90deg, rgba(230,222,205,.05), rgba(230,222,205,.55), rgba(230,222,205,.05));
+  }
+  .cell.fret0::before {
+    background: linear-gradient(90deg, #d8d2c6, #9a948a, #d8d2c6); width: 4px; right: -2px;
+  }
+  .cell.ref::after {
+    content: ''; position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    width: 9px; height: 9px; border-radius: 50%; background: rgba(240,220,190,.18);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.6);
+  }
+  .cell .dot {
+    position: absolute; top: 50%; left: 50%; width: 21px; height: 21px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    background: rgba(240,166,60,0); color: transparent;
+    font-size: 9.5px; display: flex; align-items: center; justify-content: center;
+    transition: background .12s, transform .1s, box-shadow .12s;
+  }
+  .cell.ref .dot { background: rgba(235,220,195,.3); color: #2a2416; }
+  .cell.mark .dot { background: var(--amber); color: #26200f; box-shadow: 0 0 14px rgba(240,166,60,.55); }
+  .cell.hit .dot { background: #fff; transform: translate(-50%,-50%) scale(1.3); box-shadow: 0 0 18px #fff; }
+  .cell:hover .dot { background: rgba(240,166,60,.35); }
+
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  .controls button, .transport button {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--txt);
+    padding: 8px 15px; border-radius: 10px; font: inherit; font-size: 13.5px; cursor: pointer;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  .controls button:hover, .transport button:hover { border-color: rgba(240,166,60,.55); box-shadow: 0 0 14px rgba(240,166,60,.18); }
+  .controls button.on, .transport button.on {
+    background: linear-gradient(135deg, rgba(240,166,60,.2), rgba(160,107,255,.2));
+    border-color: rgba(240,166,60,.5);
+  }
+  .controls button.dist.on { background: rgba(229,72,77,.2); border-color: rgba(229,72,77,.6); color: #ffb3b6; }
+  .controls .lbl { color: var(--dim); font-size: 13px; margin-left: 4px; }
+  .knob { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
+  .knob input { width: 110px; accent-color: var(--amber); }
+  #patternRow { gap: 6px; }
+
+  /* ---------- пианино ---------- */
+  #pianoKeys {
+    position: relative; display: flex; height: 200px;
+    background: linear-gradient(180deg, #17141f, #0f0d16);
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; gap: 0;
+  }
+  .wkey {
+    flex: 1; position: relative; cursor: pointer;
+    background: linear-gradient(180deg, #fdfdfb 0%, #e8e6e2 80%, #cfcdd2 100%);
+    border-right: 2px solid #14121c;
+    border-radius: 0 0 6px 6px;
+    box-shadow: inset 0 -8px 10px rgba(0,0,0,.22);
+    transition: transform .06s, box-shadow .1s, filter .1s;
+  }
+  .wkey.pressed {
+    transform: translateY(2px) scaleY(.985); transform-origin: top;
+    background: linear-gradient(180deg, #ffe9c4, #f5cf96);
+    box-shadow: inset 0 -4px 8px rgba(160,80,0,.3), 0 0 16px rgba(240,166,60,.5);
+  }
+  .bkey {
+    position: absolute; top: 0; height: 58%; z-index: 2; cursor: pointer;
+    background: linear-gradient(180deg, #2a2a30, #000 85%);
+    border-radius: 0 0 5px 5px;
+    border: 1px solid #000; border-top: none;
+    box-shadow: inset 0 -6px 8px rgba(255,255,255,.06), 0 4px 8px rgba(0,0,0,.6);
+    transition: transform .06s, box-shadow .1s;
+  }
+  .bkey.pressed {
+    transform: translateY(2px); transform-origin: top;
+    background: linear-gradient(180deg, #4a3520, #120c05 85%);
+    box-shadow: 0 0 14px rgba(240,166,60,.5);
+  }
+  .klabel {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 10.5px; color: #7a7488; user-select: none; pointer-events: none;
+  }
+  .bkey .klabel { color: #8f86a3; bottom: 6px; }
+
+  /* ---------- барабаны ---------- */
+  #padGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .pad {
+    position: relative; border: 1px solid var(--line); border-radius: 15px;
+    background: linear-gradient(160deg, var(--panel3), var(--panel2) 70%);
+    padding: 20px 10px 15px; text-align: center; cursor: pointer; user-select: none;
+    transition: transform .08s, box-shadow .1s, border-color .15s, filter .1s;
+  }
+  .pad .name { font-size: 15px; font-weight: 600; }
+  .pad .key {
+    position: absolute; top: 8px; right: 10px; color: var(--dim); font-size: 12px;
+    border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px;
+  }
+  .pad.playing { transform: scale(.96); filter: brightness(1.5); }
+  .pad:hover { border-color: rgba(124,183,248,.55); }
+  .pad[data-d="kick"].playing  { box-shadow: 0 0 26px rgba(229,72,77,.75); border-color: var(--red); }
+  .pad[data-d="snare"].playing { box-shadow: 0 0 26px rgba(240,166,60,.75); border-color: var(--amber); }
+  .pad[data-d="clap"].playing  { box-shadow: 0 0 26px rgba(76,195,138,.75); border-color: var(--green); }
+  .pad[data-d="hhc"].playing,
+  .pad[data-d="hho"].playing   { box-shadow: 0 0 26px rgba(124,183,248,.75); border-color: var(--blue); }
+  .pad[data-d="tolo"].playing,
+  .pad[data-d="tohi"].playing  { box-shadow: 0 0 26px rgba(160,107,255,.75); border-color: var(--purple); }
+  .pad[data-d="crash"].playing { box-shadow: 0 0 30px rgba(255,255,255,.6); border-color: #fff; }
+
+  #seqGrid { display: grid; grid-template-columns: 92px repeat(16, 1fr); gap: 4px; margin-top: 16px; }
+  .seqname { color: var(--dim); font-size: 12.5px; display: flex; align-items: center; }
+  .sq {
+    height: 30px; border-radius: 7px; cursor: pointer;
+    background: var(--panel2); border: 1px solid var(--line);
+    transition: background .1s, box-shadow .1s;
+  }
+  .sq:hover { border-color: rgba(124,183,248,.6); }
+  .sq.beat { background: rgba(255,255,255,.05); }
+  .sq.on { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 10px rgba(124,183,248,.55); }
+  .sq.now { outline: 2px solid rgba(240,166,60,.9); outline-offset: 1px; }
+  .transport { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .transport .knob input { width: 130px; }
+  .transport button.primary {
+    background: linear-gradient(135deg, rgba(76,195,138,.22), rgba(76,195,138,.1));
+    border-color: rgba(76,195,138,.5);
+  }
+
+  #hint { color: var(--dim); font-size: 13px; margin-top: 15px; line-height: 1.65; }
+  #hint b { color: var(--txt); }
+  #hint .kbd {
+    display: inline-block; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 5px; padding: 0 5px; font-size: 11.5px; color: var(--txt);
+    background: var(--panel2); margin: 0 1px;
+  }
+
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--panel3); border: 1px solid var(--line); color: var(--txt);
+    padding: 9px 16px; border-radius: 12px; font-size: 13.5px; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s; z-index: 50;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 700px) {
+    #fretboard { grid-template-columns: 36px repeat(13, 40px); }
+    #seqGrid { grid-template-columns: 74px repeat(16, minmax(12px, 1fr)); gap: 3px; }
+    #pianoKeys { height: 150px; }
+    .klabel { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div>
+
+<header id="topbar">
+  <div id="logo">♪ JamBox</div>
+  <nav class="tabs" id="tabs">
+    <button data-instr="acoustic" class="on">Акустика</button>
+    <button data-instr="electric">Электро</button>
+    <button data-instr="bass">Бас</button>
+    <button data-instr="drums">Барабаны</button>
+    <button data-instr="piano">Пианино</button>
+  </nav>
+  <div class="spacer"></div>
+  <div id="masterWrap"><span>Громкость</span><input type="range" id="masterVol" min="0" max="100" value="80"></div>
+  <button id="recBtn">Запись</button>
+  <span id="recTime">0:00</span>
+</header>
+
+<main>
+  <canvas id="viz"></canvas>
+
+  <section class="panel" id="guitarPanel">
+    <div class="phead">
+      <h2 id="gtrTitle">Акустическая гитара</h2>
+      <span class="sub" id="gtrSub">Стандартный строй · физическая модель струны</span>
+      <span class="tune" id="gtrTune"></span>
+    </div>
+    <div id="fretboard"></div>
+    <div class="controls">
+      <button id="strumBtn">Струм ↓</button>
+      <button id="arpBtn">Перебор</button>
+      <div id="chordRow" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <button id="distBtn" class="dist" style="display:none">Дисторшн</button>
+      <span class="knob" id="driveRow" style="display:none"><span>Перегруз</span><input type="range" id="driveIn" min="0" max="100" value="35"></span>
+      <span class="knob" id="toneRow" style="display:none"><span>Тембр</span><input type="range" id="toneIn" min="0" max="100" value="60"></span>
+      <button id="slapRow" style="display:none">Slap-звук: выкл</button>
+    </div>
+    <div class="controls" id="patternRow">
+      <span class="lbl">Бой:</span>
+      <span id="patternBtns" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+      <button id="hitBtn">Удар</button>
+      <button id="loopBtn">Цикл</button>
+    </div>
+    <div id="hint">Клик по точке — нота на ладу, по открытому участку — открытая струна. Выберите аккорд, затем бой — <span class="kbd">Удар</span> играет его один раз, <span class="kbd">Цикл</span> зацикливает в темпе BPM. Пробел — струм, цифры <b>1–6</b> — открытые струны.</div>
+  </section>
+
+  <section class="panel" id="drumsPanel" style="display:none">
+    <div class="phead">
+      <h2>Барабаны</h2>
+      <span class="sub">Восемь синтезированных голосов и секвенсор на 16 шагов</span>
+    </div>
+    <div id="padGrid"></div>
+    <div id="seqGrid"></div>
+    <div class="transport">
+      <button id="seqPlay" class="primary">▶︎ Играть</button>
+      <span class="knob"><span>BPM</span><input type="range" id="bpmIn" min="60" max="200" value="100"><b id="bpmVal" style="color:var(--txt)">100</b></span>
+      <span id="presetRow" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button data-preset="rock">Рок</button>
+        <button data-preset="boogie">Буги</button>
+        <button data-preset="club">Клуб</button>
+      </span>
+      <button id="clearSeq">Очистить</button>
+    </div>
+    <div id="hint">Клавиши <b>1–8</b> — пэды. Кликайте по ячейкам секвенсора; бегущая колонка показывает текущий шаг.</div>
+  </section>
+
+  <section class="panel" id="pianoPanel" style="display:none">
+    <div class="phead">
+      <h2>Пианино</h2>
+      <span class="sub">Две октавы · обертоны, щелчок молоточка и реверберация зала</span>
+    </div>
+    <div id="pianoKeys"></div>
+    <div id="hint">Играйте мышью (зажатая клавиша звучит, пока держите) или с клавиатуры: нижний ряд <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span> <span class="kbd">F</span> <span class="kbd">G</span> <span class="kbd">H</span> <span class="kbd">J</span> <span class="kbd">K</span> <span class="kbd">L</span> — белые клавиши, верхний <span class="kbd">W</span> <span class="kbd">E</span> <span class="kbd">T</span> <span class="kbd">Y</span> <span class="kbd">U</span> <span class="kbd">O</span> <span class="kbd">P</span> — чёрные. Буквы подписаны на клавишах.</div>
+  </section>
+</main>
+
+<div id="toast"></div>
+<script>
+window.App = window.App || {};
+(function () {
+  'use strict';
+
+  /* ---------- справочники ---------- */
+
+  // стандартный строй, от тонкой струны к толстой
+  const GUITAR_STRINGS = [329.63, 246.94, 196.0, 146.83, 110.0, 82.41]; // E4 B3 G3 D3 A2 E2
+  const BASS_STRINGS = [98.0, 73.42, 55.0, 41.2]; // G2 D2 A1 E1
+
+  // аккорды в «гитарной» записи: от 6-й (толстой) к 1-й (тонкой), -1 — не играть
+  const GUITAR_CHORDS = [
+    { name: 'E',   frets: [0, 2, 2, 1, 0, 0] },
+    { name: 'Am',  frets: [-1, 0, 2, 2, 1, 0] },
+    { name: 'C',   frets: [-1, 3, 2, 0, 1, 0] },
+    { name: 'G',   frets: [3, 2, 0, 0, 0, 3] },
+    { name: 'D',   frets: [-1, -1, 0, 2, 3, 2] },
+    { name: 'Em',  frets: [0, 2, 2, 0, 0, 0] },
+    { name: 'F',   frets: [1, 3, 3, 2, 1, 1] },
+    { name: 'A',   frets: [-1, 0, 2, 2, 2, 0] },
+    { name: 'Dm',  frets: [-1, -1, 0, 2, 3, 1] },
+    { name: 'E7',  frets: [0, 2, 0, 1, 0, 0] },
+    { name: 'Am7', frets: [-1, 0, 2, 0, 1, 0] },
+    { name: 'G7',  frets: [3, 2, 0, 0, 0, 1] },
+  ];
+
+  // бои: D — вниз, U — вверх, «-» — пауза; шаг — восьмая нота
+  const PATTERNS = [
+    { name: 'Восьмёрка', steps: 'D-DU-UDU' },
+    { name: 'Шестёрка',  steps: 'D-DUUD-U' },
+    { name: 'Рок',       steps: 'D-DUD-DU' },
+    { name: 'Баллада',   steps: 'D---U---' },
+  ];
+
+  const DRUMS = [
+    { id: 'kick',  name: 'Бочка' },
+    { id: 'snare', name: 'Снейр' },
+    { id: 'clap',  name: 'Клэп' },
+    { id: 'hhc',   name: 'Хэт' },
+    { id: 'hho',   name: 'Хэт откр.' },
+    { id: 'tolo',  name: 'Том низк.' },
+    { id: 'tohi',  name: 'Том высок.' },
+    { id: 'crash', name: 'Крэш' },
+  ];
+
+  const state = {
+    instrument: 'acoustic',
+    master: 0.8,
+    drive: 0.35,
+    tone: 0.6,
+    slap: false,
+    distort: false,
+    bpm: 100,
+    playing: false,
+    step: 0,
+    grid: DRUMS.map(() => new Array(16).fill(false)),
+    rec: false,
+    recT0: 0,
+  };
+  App.state = state;
+
+  App.GUITAR_STRINGS = GUITAR_STRINGS;
+  App.BASS_STRINGS = BASS_STRINGS;
+  App.GUITAR_CHORDS = GUITAR_CHORDS;
+  App.PATTERNS = PATTERNS;
+  App.DRUMS = DRUMS;
+
+  const NOTE_A4 = 440.0;
+  App.midiToFreq = (m) => NOTE_A4 * Math.pow(2, (m - 69) / 12);
+
+  /* ---------- аудио-контекст и мастер-цепочка ---------- */
+
+  let ctx = null;
+  let masterGain = null;
+  let reverbBus = null;
+  let analyser = null;
+  let noiseBuf = null;
+  const recL = [], recR = [];
+  let recNode = null;
+
+  function makeImpulse(sec, decay) {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * sec);
+    const buf = ctx.createBuffer(2, len, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
+    }
+    return buf;
+  }
+
+  App.ensureAudio = function () {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      masterGain = ctx.createGain();
+      masterGain.gain.value = state.master;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 20;
+      comp.ratio.value = 5;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.22;
+      masterGain.connect(comp);
+      comp.connect(ctx.destination);
+      // реверберация: генерируем импульс комнаты, голоса отправляют в него часть сигнала
+      reverbBus = ctx.createGain();
+      const conv = ctx.createConvolver();
+      conv.buffer = makeImpulse(2.2, 2.6);
+      const reverbOut = ctx.createGain();
+      reverbOut.gain.value = 0.32;
+      reverbBus.connect(conv);
+      conv.connect(reverbOut);
+      reverbOut.connect(masterGain);
+      // анализатор для визуализатора
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.82;
+      comp.connect(analyser);
+      // общий буфер шума для барабанов
+      const len = Math.floor(ctx.sampleRate * 2);
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // запись: ScriptProcessor снимает копию мастер-сигнала
+      recNode = ctx.createScriptProcessor(4096, 2, 2);
+      recNode.onaudioprocess = (e) => {
+        if (!state.rec) return;
+        recL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        recR.push(new Float32Array(e.inputBuffer.getChannelData(1)));
+      };
+      const sink = ctx.createGain();
+      sink.gain.value = 0;
+      comp.connect(recNode);
+      recNode.connect(sink);
+      sink.connect(ctx.destination); // SP не работает без соединения с графом вывода
+      App.ctx = ctx;
+      App.masterGain = masterGain;
+      App.reverbBus = reverbBus;
+      App.analyser = analyser;
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  };
+
+  App.setMaster = function (v) {
+    state.master = v;
+    if (masterGain) masterGain.gain.value = v;
+  };
+
+  /* ---------- маршрутизация голоса ---------- */
+
+  function routeOut(node, pan, wet) {
+    let g = node;
+    if (ctx.createStereoPanner && pan) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      g.connect(p);
+      g = p;
+    }
+    g.connect(masterGain);
+    if (wet > 0 && reverbBus) {
+      const w = ctx.createGain();
+      w.gain.value = wet;
+      g.connect(w);
+      w.connect(reverbBus);
+    }
+  }
+
+  function drumOut(node, wet) {
+    node.connect(masterGain);
+    if (wet > 0 && reverbBus) {
+      const w = ctx.createGain();
+      w.gain.value = wet;
+      node.connect(w);
+      w.connect(reverbBus);
+    }
+  }
+
+  function makeShaperCurve(drive, hard) {
+    const k = 1 + drive * (hard ? 55 : 22);
+    const n = 256;
+    const curve = new Float32Array(n);
+    const norm = Math.tanh(k);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = hard
+        ? Math.tanh((x + Math.sign(x) * 0.18) * k) / norm // лёгкая асимметрия — чётные гармоники
+        : Math.tanh(x * k) / norm;
+    }
+    return curve;
+  }
+
+  /* ---------- синтез струны: Карплус — Стронг ---------- */
+
+  // p: { decay, bright, pickPos, duration }
+  function renderKS(freq, p) {
+    const fs = ctx.sampleRate;
+    const dur = p.duration || 3.0;
+    const n = Math.min(Math.floor(fs * dur), 960000);
+    const buf = ctx.createBuffer(1, n, fs);
+    const out = buf.getChannelData(0);
+    let N = Math.round(fs / freq);
+    if (N < 2) N = 2;
+    if (N > n - 2) N = n - 2;
+    const ring = new Float32Array(N);
+    for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+    // comb-фильтр позиции щипка: гасит часть гармоник
+    if (p.pickPos && p.pickPos > 0.02) {
+      const k = Math.max(1, Math.floor(N * p.pickPos));
+      for (let i = N - 1; i >= k; i--) ring[i] -= ring[i - k];
+    }
+    // начальный lowpass задаёт яркость атаки
+    const bright = Math.max(0.05, Math.min(1, p.bright || 0.5));
+    let prev = 0;
+    for (let i = 0; i < N; i++) { prev += bright * (ring[i] - prev); ring[i] = prev; }
+    // основной цикл Карплуса — Стронга
+    let idx = 0;
+    for (let i = 0; i < n; i++) {
+      const nxt = (idx + 1) % N;
+      const v = p.decay * 0.5 * (ring[idx] + ring[nxt]);
+      ring[idx] = v;
+      out[i] = v;
+      idx = nxt;
+    }
+    // мягкая атака, чтобы не было щелчка на первом отсчёте
+    const rise = Math.floor(fs * 0.002);
+    for (let i = 0; i < rise; i++) out[i] *= i / rise;
+    return buf;
+  }
+
+  const bufCache = new Map();
+  function cachedKS(key, freq, p) {
+    if (bufCache.has(key)) return bufCache.get(key);
+    const buf = renderKS(freq, p);
+    if (bufCache.size > 96) {
+      const first = bufCache.keys().next().value;
+      bufCache.delete(first);
+    }
+    bufCache.set(key, buf);
+    return buf;
+  }
+
+  function playBuf(buf, opts) {
+    opts = opts || {};
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (opts.rate) src.playbackRate.value = opts.rate;
+    let node = src;
+    for (const eq of (opts.eq || [])) {
+      const f = ctx.createBiquadFilter();
+      f.type = eq.type;
+      f.frequency.value = eq.freq;
+      f.gain.value = eq.gain || 0;
+      f.Q.value = eq.q || 0.8;
+      node.connect(f);
+      node = f;
+    }
+    if (opts.filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = opts.filter.type || 'lowpass';
+      f.frequency.value = opts.filter.freq;
+      f.Q.value = opts.filter.q || 0.8;
+      node.connect(f);
+      node = f;
+    }
+    if (opts.cab) {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = opts.cab[0];
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = opts.cab[1];
+      node.connect(hp); hp.connect(lp);
+      node = lp;
+    }
+    if (opts.shaper) {
+      const ws = ctx.createWaveShaper();
+      ws.curve = opts.shaper;
+      ws.oversample = '2x';
+      node.connect(ws);
+      node = ws;
+    }
+    const g = ctx.createGain();
+    g.gain.value = opts.gain == null ? 0.6 : opts.gain;
+    node.connect(g);
+    routeOut(g, opts.pan || 0, opts.wet || 0);
+    src.start(opts.at || 0);
+    return src;
+  }
+
+  /* ---------- инструменты ---------- */
+
+  function stringFreq(baseFreq, fret) {
+    return baseFreq * Math.pow(2, fret / 12);
+  }
+  App.stringFreq = stringFreq;
+
+  const ACOUSTIC_EQ = [
+    { type: 'lowshelf', freq: 110, gain: 4 },
+    { type: 'peaking', freq: 2100, gain: 2.5, q: 1 },
+  ];
+
+  App.playGuitarNote = function (instrument, stringIdx, fret) {
+    App.ensureAudio();
+    let base, cfg;
+    if (instrument === 'bass') {
+      base = BASS_STRINGS[stringIdx];
+      cfg = {
+        decay: 0.9985, bright: 0.5, pickPos: 0.26, gain: 1.0, dur: 3.2,
+        filter: { freq: state.slap ? 2400 : 1400, q: 0.7 },
+        shaper: makeShaperCurve(0.25, false), // плотность за счёт сатурации
+        pan: 0, wet: 0.08,
+      };
+    } else if (instrument === 'electric') {
+      base = GUITAR_STRINGS[stringIdx];
+      const dr = state.distort ? Math.max(0.55, state.drive) : state.drive;
+      cfg = {
+        decay: 0.9987, bright: state.distort ? 0.95 : 0.85, pickPos: 0.15,
+        gain: state.distort ? 0.3 : 0.42, dur: 3.4,
+        filter: state.distort
+          ? { freq: 2800, q: 0.5 }
+          : { freq: 900 + state.tone * 5200, q: 0.6 },
+        shaper: makeShaperCurve(dr, state.distort),
+        cab: state.distort ? [90, 5200] : null, // «кабинет» в режиме дисторшна
+        pan: (stringIdx - 2.5) * 0.06, wet: 0.12,
+      };
+    } else {
+      base = GUITAR_STRINGS[stringIdx];
+      cfg = {
+        decay: 0.9956, bright: 0.6, pickPos: 0.24, gain: 0.55, dur: 3.0,
+        eq: ACOUSTIC_EQ,
+        pan: (stringIdx - 2.5) * 0.09, wet: 0.18,
+      };
+    }
+    const freq = stringFreq(base, fret || 0);
+    const key = instrument + ':' + freq.toFixed(3) + ':' +
+      (cfg.filter ? Math.round(cfg.filter.freq) : 0) + ':' +
+      (cfg.shaper ? 'd' + state.drive.toFixed(2) + (state.distort ? 'H' : '') : 'x') + ':' +
+      (state.slap ? 's' : 'n');
+    const buf = cachedKS(key, freq, cfg);
+    const src = playBuf(buf, cfg);
+    if (instrument === 'acoustic') {
+      // хорус: второй слой чуть расстроен и запанирован в другую сторону
+      playBuf(buf, Object.assign({}, cfg, {
+        gain: cfg.gain * 0.38, rate: 1.0018, pan: -cfg.pan, eq: null,
+      }));
+    }
+    if (instrument === 'bass') {
+      const t0 = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.5, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.9);
+      drumOut(g, 0);
+      osc.connect(g);
+      osc.start(t0);
+      osc.stop(t0 + 1.0);
+      // октава выше — чтобы бас был слышен и на встроенных динамиках
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.value = freq * 2;
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.18, t0);
+      g2.gain.exponentialRampToValueAtTime(0.001, t0 + 0.8);
+      drumOut(g2, 0);
+      osc2.connect(g2);
+      osc2.start(t0);
+      osc2.stop(t0 + 0.9);
+      if (state.slap) {
+        const nb = ctx.createBufferSource();
+        nb.buffer = noiseBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 2400;
+        bp.Q.value = 1.2;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.5, t0);
+        ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.06);
+        nb.connect(bp).connect(ng);
+        drumOut(ng, 0);
+        nb.start(t0);
+        nb.stop(t0 + 0.08);
+      }
+    }
+    return { freq, stop: () => { try { src.stop(); } catch (e) { /* уже остановлен */ } } };
+  };
+
+  App.chordNotes = function (chord) {
+    const out = [];
+    for (let i = 0; i < chord.frets.length; i++) {
+      const f = chord.frets[i];
+      if (f >= 0) out.push({ s: chord.frets.length - 1 - i, fret: f });
+    }
+    return out; // s: индекс в GUITAR_STRINGS (0 = тонкая)
+  };
+
+  // удар по струнам: dir>0 — вниз (толстые к тонким), dir<0 — вверх (только верхние струны, тише)
+  function strumHit(notes, dir) {
+    const list = notes.slice();
+    if (dir < 0) {
+      list.reverse();
+      if (list.length > 4) list.length = 4; // вверх обычно задевают верхние струны
+    }
+    list.forEach((nn, i) => {
+      setTimeout(() => {
+        App.playGuitarNote(state.instrument, nn.s, nn.fret);
+      }, dir < 0 ? i * 12 : i * 16);
+    });
+    return list.length;
+  }
+
+  App.strum = function (chord, dir) {
+    App.ensureAudio();
+    return strumHit(App.chordNotes(chord), dir);
+  };
+
+  /* ---------- бои ---------- */
+
+  let patTimer = null;
+
+  App.patternPlay = function (chord, steps) {
+    App.ensureAudio();
+    const eighth = 30000 / state.bpm; // мс на восьмую
+    let n = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const c = steps[i];
+      if (c !== 'D' && c !== 'U') continue;
+      const delay = i * eighth;
+      setTimeout(() => {
+        App.ensureAudio();
+        strumHit(App.chordNotes(chord), c === 'D' ? 1 : -1);
+      }, delay);
+      n++;
+    }
+    return steps.length * eighth;
+  };
+
+  App.patternStart = function (chord, steps) {
+    App.patternStop();
+    App.patternPlay(chord, steps);
+    patTimer = setInterval(() => App.patternPlay(chord, steps), steps.length * 30000 / state.bpm);
+  };
+
+  App.patternStop = function () {
+    if (patTimer) { clearInterval(patTimer); patTimer = null; }
+  };
+
+  App.patternRestart = function (chord, steps) {
+    if (patTimer) App.patternStart(chord, steps);
+  };
+
+  /* ---------- пианино ---------- */
+
+  const pianoVoices = new Map();
+
+  App.playPiano = function (midi, vel) {
+    App.ensureAudio();
+    vel = vel == null ? 1 : vel;
+    const f = App.midiToFreq(midi);
+    const t0 = ctx.currentTime;
+    // чем выше нота, тем короче естественное затухание
+    const dur = Math.min(4.5, Math.max(0.7, 5.4 - (midi - 36) * 0.055));
+    const out = ctx.createGain();
+    routeOut(out, Math.max(-0.12, Math.min(0.12, (midi - 60) / 120)), 0.28);
+    const parts = [
+      [1.0, 0.5, 1.0],   // основной тон
+      [2.0, 0.22, 0.45], // октава
+      [3.0, 0.1, 0.26],  // терция
+      [4.01, 0.05, 0.15],// слегка расстроенная кварта — «живость»
+      [5.02, 0.03, 0.1],
+    ];
+    for (const [r, gv, df] of parts) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f * r;
+      const eg = ctx.createGain();
+      eg.gain.setValueAtTime(gv * vel, t0);
+      eg.gain.exponentialRampToValueAtTime(0.0008, t0 + Math.max(0.25, dur * df));
+      o.connect(eg);
+      eg.connect(out);
+      o.start(t0);
+      o.stop(t0 + dur * df + 0.05);
+    }
+    // щелчок молоточка
+    const nb = ctx.createBufferSource();
+    nb.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2500;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.12 * vel, t0);
+    ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.018);
+    nb.connect(hp).connect(ng);
+    ng.connect(out);
+    nb.start(t0);
+    nb.stop(t0 + 0.03);
+    pianoVoices.set(midi, out);
+    return out;
+  };
+
+  App.pianoUp = function (midi) {
+    const v = pianoVoices.get(midi);
+    if (v && ctx) {
+      v.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
+      pianoVoices.delete(midi);
+    }
+  };
+
+  /* ---------- барабаны ---------- */
+
+  function noiseSrc(at, dur) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    src.start(at);
+    src.stop(at + dur + 0.02);
+    return src;
+  }
+  function env(g, at, peak, decay) {
+    g.gain.setValueAtTime(peak, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + decay);
+  }
+
+  App.playDrum = function (id, at, vel) {
+    App.ensureAudio();
+    at = at || ctx.currentTime;
+    vel = vel == null ? 1 : vel;
+    const g = ctx.createGain();
+    switch (id) {
+      case 'kick': {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(165, at);
+        o.frequency.exponentialRampToValueAtTime(46, at + 0.1);
+        env(g, at, 0.95 * vel, 0.42);
+        o.connect(g);
+        o.start(at); o.stop(at + 0.5);
+        const o2 = ctx.createOscillator();
+        o2.type = 'sine';
+        o2.frequency.value = 58;
+        const g2 = ctx.createGain();
+        env(g2, at, 0.3 * vel, 0.5);
+        o2.connect(g2);
+        o2.start(at); o2.stop(at + 0.6);
+        drumOut(g, 0);
+        drumOut(g2, 0);
+        const nb = noiseSrc(at, 0.012);
+        const hg = ctx.createGain();
+        env(hg, at, 0.35 * vel, 0.012);
+        nb.connect(hg);
+        drumOut(hg, 0);
+        break;
+      }
+      case 'snare': {
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(195, at);
+        o.frequency.exponentialRampToValueAtTime(155, at + 0.08);
+        const g2 = ctx.createGain();
+        env(g2, at, 0.4 * vel, 0.09);
+        o.connect(g2);
+        o.start(at); o.stop(at + 0.12);
+        drumOut(g2, 0.15);
+        const nb = noiseSrc(at, 0.24);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1800;
+        bp.Q.value = 0.9;
+        env(g, at, 0.55 * vel, 0.2);
+        nb.connect(bp).connect(g);
+        drumOut(g, 0.25);
+        break;
+      }
+      case 'clap': {
+        const nb = noiseSrc(at, 0.3);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1200;
+        bp.Q.value = 1.3;
+        g.gain.setValueAtTime(0.001, at);
+        const bursts = [0, 0.012, 0.024, 0.036];
+        for (const dt of bursts) {
+          g.gain.setValueAtTime(0.55 * vel, at + dt);
+          g.gain.exponentialRampToValueAtTime(0.12, at + dt + 0.01);
+        }
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.26);
+        nb.connect(bp).connect(g);
+        drumOut(g, 0.2);
+        break;
+      }
+      case 'hhc':
+      case 'hho': {
+        const open = id === 'hho';
+        const nb = noiseSrc(at, open ? 0.5 : 0.1);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 7600;
+        env(g, at, (open ? 0.4 : 0.45) * vel, open ? 0.4 : 0.045);
+        nb.connect(hp).connect(g);
+        drumOut(g, open ? 0.12 : 0);
+        break;
+      }
+      case 'tolo':
+      case 'tohi': {
+        const f0 = id === 'tolo' ? 175 : 285;
+        const f1 = id === 'tolo' ? 95 : 165;
+        const dec = id === 'tolo' ? 0.45 : 0.32;
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f0, at);
+        o.frequency.exponentialRampToValueAtTime(f1, at + dec * 0.7);
+        env(g, at, 0.6 * vel, dec);
+        o.connect(g);
+        o.start(at); o.stop(at + dec + 0.05);
+        drumOut(g, 0.15);
+        const nb = noiseSrc(at, 0.02);
+        const sg = ctx.createGain();
+        env(sg, at, 0.18 * vel, 0.02);
+        nb.connect(sg);
+        drumOut(sg, 0);
+        break;
+      }
+      case 'crash': {
+        const nb = noiseSrc(at, 2.2);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 4200;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 8000;
+        bp.Q.value = 0.6;
+        env(g, at, 0.48 * vel, 1.9);
+        nb.connect(hp).connect(bp).connect(g);
+        drumOut(g, 0.3);
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  /* ---------- секвенсор с планированием по времени ---------- */
+
+  let seqTimer = null;
+  let nextTime = 0;
+  const LOOKAHEAD = 0.12;
+  const TICK_MS = 30;
+
+  function scheduleStep(step, t) {
+    const vel = step % 4 === 0 ? 1 : 0.85; // акцент на сильные доли
+    for (let d = 0; d < DRUMS.length; d++) {
+      if (state.grid[d][step]) App.playDrum(DRUMS[d].id, t, vel);
+    }
+    const delay = Math.max(0, (t - ctx.currentTime) * 1000);
+    setTimeout(() => App.onSeqStep(step), delay);
+  }
+
+  function seqTick() {
+    const spb = 60 / state.bpm / 4; // длительность шага: 16-я
+    while (nextTime < ctx.currentTime + LOOKAHEAD) {
+      scheduleStep(state.step, nextTime);
+      nextTime += spb;
+      state.step = (state.step + 1) % 16;
+    }
+  }
+
+  App.seqStart = function () {
+    App.ensureAudio();
+    if (state.playing) return;
+    state.playing = true;
+    state.step = 0;
+    nextTime = ctx.currentTime + 0.08;
+    seqTimer = setInterval(seqTick, TICK_MS);
+  };
+
+  App.seqStop = function () {
+    state.playing = false;
+    if (seqTimer) { clearInterval(seqTimer); seqTimer = null; }
+  };
+
+  App.seqToggle = function () {
+    if (state.playing) App.seqStop(); else App.seqStart();
+    return state.playing;
+  };
+
+  /* ---------- запись в WAV ---------- */
+
+  function encodeWAV() {
+    const frames = Math.min(recL.length, recR.length) * 4096;
+    const sr = ctx.sampleRate;
+    const bytes = 44 + frames * 4; // стерео Int16
+    const ab = new ArrayBuffer(bytes);
+    const view = new DataView(ab);
+    const wstr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    wstr(0, 'RIFF');
+    view.setUint32(4, bytes - 8, true);
+    wstr(8, 'WAVE');
+    wstr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);       // PCM
+    view.setUint16(22, 2, true);       // стерео
+    view.setUint32(24, sr, true);
+    view.setUint32(28, sr * 4, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    wstr(36, 'data');
+    view.setUint32(40, frames * 4, true);
+    let off = 44;
+    const total = Math.min(recL.length, recR.length);
+    for (let i = 0; i < total; i++) {
+      const l = recL[i], r = recR[i];
+      for (let k = 0; k < 4096; k++) {
+        const lv = Math.max(-1, Math.min(1, l[k] || 0));
+        const rv = Math.max(-1, Math.min(1, r[k] || 0));
+        view.setInt16(off, lv < 0 ? lv * 32768 : lv * 32767, true); off += 2;
+        view.setInt16(off, rv < 0 ? rv * 32768 : rv * 32767, true); off += 2;
+      }
+    }
+    return new Blob([ab], { type: 'audio/wav' });
+  }
+
+  App.recStart = function () {
+    App.ensureAudio();
+    recL.length = 0; recR.length = 0;
+    state.rec = true;
+    state.recT0 = performance.now();
+  };
+
+  App.recStop = function () {
+    state.rec = false;
+    if (!recL.length) return null;
+    return encodeWAV();
+  };
+
+  App.recSeconds = function () {
+    return state.rec ? (performance.now() - state.recT0) / 1000 : 0;
+  };
+})();
+
+</script>
+<script>
+window.App = window.App || {};
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  App.toast = toast;
+
+  /* ---------- вкладки ---------- */
+
+  const INSTR_META = {
+    acoustic: { title: 'Акустическая гитара', sub: 'Струны Карплуса — Стронга · хорус · реверберация' },
+    electric: { title: 'Электрогитара', sub: 'Перегруз и дисторшн · кабинет · сустейн' },
+    bass: { title: 'Бас-гитара', sub: '4 струны · саб-осциллятор · slap' },
+    drums: { title: 'Барабаны', sub: 'Восемь синтезированных голосов и секвенсор' },
+    piano: { title: 'Пианино', sub: 'Две октавы · обертоны и щелчок молоточка' },
+  };
+
+  function showPanel(instr) {
+    App.state.instrument = instr;
+    document.querySelectorAll('#tabs button').forEach(b =>
+      b.classList.toggle('on', b.dataset.instr === instr));
+    const isDrums = instr === 'drums';
+    const isPiano = instr === 'piano';
+    $('drumsPanel').style.display = isDrums ? '' : 'none';
+    $('pianoPanel').style.display = isPiano ? '' : 'none';
+    $('guitarPanel').style.display = (isDrums || isPiano) ? 'none' : '';
+    if (!isDrums && !isPiano) {
+      const meta = INSTR_META[instr];
+      $('gtrTitle').textContent = meta.title;
+      $('gtrSub').textContent = meta.sub;
+      buildFretboard();
+      buildChords();
+      const elec = instr === 'electric';
+      $('distBtn').style.display = elec ? '' : 'none';
+      $('distBtn').classList.toggle('on', App.state.distort);
+      $('driveRow').style.display = elec ? 'flex' : 'none';
+      $('toneRow').style.display = elec ? 'flex' : 'none';
+      $('slapRow').style.display = instr === 'bass' ? 'inline-block' : 'none';
+      const isStrum = instr !== 'bass';
+      $('strumBtn').style.display = isStrum ? '' : 'none';
+      $('arpBtn').style.display = isStrum ? '' : 'none';
+      $('patternRow').style.display = isStrum ? 'flex' : 'none';
+      $('gtrTune').textContent = instr === 'bass' ? 'G2 · D2 · A1 · E1' : 'E4 · B3 · G3 · D3 · A2 · E2';
+      if (instr === 'bass') buildBassRoots();
+    }
+  }
+  App.showPanel = showPanel;
+
+  document.querySelectorAll('#tabs button').forEach(b => {
+    b.onclick = () => { showPanel(b.dataset.instr); };
+  });
+
+  /* ---------- гриф ---------- */
+
+  let selectedChord = -1;
+  let selPattern = -1;
+  let loopOn = false;
+
+  function buildFretboard() {
+    const fb = $('fretboard');
+    fb.innerHTML = '';
+    const isBass = App.state.instrument === 'bass';
+    const strings = isBass ? App.BASS_STRINGS : App.GUITAR_STRINGS;
+    const labels = isBass ? ['G2', 'D2', 'A1', 'E1'] : ['E4', 'B3', 'G3', 'D3', 'A2', 'E2'];
+    for (let s = 0; s < strings.length; s++) {
+      const lab = document.createElement('div');
+      lab.className = 'slabel';
+      lab.textContent = labels[s];
+      fb.appendChild(lab);
+      for (let f = 0; f <= 12; f++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell' + (f === 0 ? ' fret0' : '');
+        if ([3, 5, 7, 9, 12].includes(f)) cell.classList.add('ref');
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.textContent = f === 0 ? '○' : '';
+        cell.appendChild(dot);
+        cell.dataset.s = s;
+        cell.dataset.f = f;
+        cell.onclick = () => {
+          App.playGuitarNote(App.state.instrument, s, f);
+          flashCell(cell);
+        };
+        fb.appendChild(cell);
+      }
+    }
+    applyChordMark();
+  }
+
+  function flashCell(cell) {
+    cell.classList.add('hit');
+    setTimeout(() => cell.classList.remove('hit'), 180);
+  }
+
+  function cellsFor(s, f) {
+    return $('fretboard').querySelectorAll('.cell[data-s="' + s + '"][data-f="' + f + '"]');
+  }
+
+  function applyChordMark() {
+    $('fretboard').querySelectorAll('.cell.mark').forEach(c => c.classList.remove('mark'));
+    if (selectedChord < 0 || App.state.instrument === 'bass') return;
+    const chord = App.GUITAR_CHORDS[selectedChord];
+    const nStrings = chord.frets.length;
+    for (let i = 0; i < nStrings; i++) {
+      const f = chord.frets[i];
+      if (f < 0) continue;
+      cellsFor(nStrings - 1 - i, f).forEach(c => c.classList.add('mark'));
+    }
+  }
+
+  function buildChords() {
+    const row = $('chordRow');
+    row.innerHTML = '';
+    if (App.state.instrument === 'bass') { buildBassRoots(); return; }
+    App.GUITAR_CHORDS.forEach((ch, i) => {
+      const b = document.createElement('button');
+      b.textContent = ch.name;
+      b.onclick = () => {
+        selectedChord = i;
+        document.querySelectorAll('#chordRow button').forEach(x => x.classList.remove('on'));
+        b.classList.add('on');
+        applyChordMark();
+      };
+      row.appendChild(b);
+    });
+  }
+
+  function buildBassRoots() {
+    const row = $('chordRow');
+    row.innerHTML = '';
+    const roots = [
+      { name: 'E', s: 3, f: 0 }, { name: 'A', s: 2, f: 0 },
+      { name: 'D', s: 1, f: 0 }, { name: 'G', s: 0, f: 0 },
+      { name: 'C', s: 3, f: 3 }, { name: 'F', s: 2, f: 8 },
+      { name: 'Bb', s: 1, f: 8 }, { name: 'Eb', s: 0, f: 8 },
+    ];
+    roots.forEach((r) => {
+      const b = document.createElement('button');
+      b.textContent = r.name;
+      b.onclick = () => {
+        App.playGuitarNote('bass', r.s, r.f);
+        cellsFor(r.s, r.f).forEach(flashCell);
+      };
+      row.appendChild(b);
+    });
+  }
+
+  function strumChord(dir) {
+    if (selectedChord < 0) { toast('Сначала выберите аккорд'); return; }
+    App.strum(App.GUITAR_CHORDS[selectedChord], dir);
+  }
+
+  $('strumBtn').onclick = () => strumChord(1);
+  $('arpBtn').onclick = () => strumChord(2);
+
+  $('driveIn').oninput = (e) => { App.state.drive = e.target.value / 100; };
+  $('toneIn').oninput = (e) => { App.state.tone = e.target.value / 100; };
+  $('distBtn').onclick = (e) => {
+    App.state.distort = !App.state.distort;
+    e.target.classList.toggle('on', App.state.distort);
+    toast(App.state.distort ? 'Дисторшн включён' : 'Дисторшн выключен');
+  };
+  $('slapRow').onclick = (e) => {
+    App.state.slap = !App.state.slap;
+    e.target.textContent = 'Slap-звук: ' + (App.state.slap ? 'вкл' : 'выкл');
+    e.target.classList.toggle('on', App.state.slap);
+  };
+
+  /* ---------- бои ---------- */
+
+  function buildPatterns() {
+    const row = $('patternBtns');
+    row.innerHTML = '';
+    App.PATTERNS.forEach((p, i) => {
+      const b = document.createElement('button');
+      b.textContent = p.name;
+      b.onclick = () => {
+        selPattern = i;
+        document.querySelectorAll('#patternRow button').forEach(x => x.classList.remove('on'));
+        b.classList.add('on');
+      };
+      row.appendChild(b);
+    });
+  }
+
+  function currentPatternSteps() {
+    return selPattern >= 0 ? App.PATTERNS[selPattern].steps : null;
+  }
+
+  $('hitBtn').onclick = () => {
+    if (selectedChord < 0) { toast('Сначала выберите аккорд'); return; }
+    if (selPattern < 0) { toast('Выберите бой в списке'); return; }
+    App.patternPlay(App.GUITAR_CHORDS[selectedChord], currentPatternSteps());
+  };
+
+  $('loopBtn').onclick = (e) => {
+    loopOn = !loopOn;
+    e.target.classList.toggle('on', loopOn);
+    if (loopOn) {
+      if (selectedChord < 0) { toast('Сначала выберите аккорд'); loopOn = false; e.target.classList.remove('on'); return; }
+      if (selPattern < 0) { toast('Выберите бой в списке'); loopOn = false; e.target.classList.remove('on'); return; }
+      App.patternStart(App.GUITAR_CHORDS[selectedChord], currentPatternSteps());
+    } else {
+      App.patternStop();
+    }
+  };
+
+  /* ---------- пианино ---------- */
+
+  // компьютерная клавиатура: midi-нота → физическая клавиша (e.code — работает на любой раскладке)
+  const PIANO_KEYS = { 48: 'KeyA', 49: 'KeyW', 50: 'KeyS', 51: 'KeyE', 52: 'KeyD', 53: 'KeyF', 54: 'KeyT', 55: 'KeyG', 56: 'KeyY', 57: 'KeyH', 58: 'KeyU', 59: 'KeyJ', 60: 'KeyK', 61: 'KeyO', 62: 'KeyL', 63: 'KeyP', 64: 'Semicolon' };
+  const keyLabel = (code) => code && code.startsWith('Key') ? code.slice(3) : (code === 'Semicolon' ? ';' : '');
+  const keyEls = new Map();
+
+  function buildPiano() {
+    const kb = $('pianoKeys');
+    kb.innerHTML = '';
+    keyEls.clear();
+    const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+    const blacks = [];
+    const whites = [];
+    for (let m = 48; m <= 72; m++) {
+      if (isBlack(m)) blacks.push(m); else whites.push(m);
+    }
+    // белые клавиши
+    for (const m of whites) {
+      const k = document.createElement('div');
+      k.className = 'wkey';
+      const label = keyLabel(PIANO_KEYS[m]);
+      k.innerHTML = '<span class="klabel">' + (label ? label.toUpperCase() : '') + '</span>';
+      k.dataset.midi = m;
+      bindKey(k, m);
+      kb.appendChild(k);
+    }
+    // чёрные — позиционируем абсолютно над стыками белых
+    const whiteIdx = new Map(whites.map((m, i) => [m, i]));
+    for (const m of blacks) {
+      const k = document.createElement('div');
+      k.className = 'bkey';
+      const label = keyLabel(PIANO_KEYS[m]);
+      k.innerHTML = '<span class="klabel">' + (label ? label.toUpperCase() : '') + '</span>';
+      k.dataset.midi = m;
+      const wi = whiteIdx.get(m - 1); // чёрная всегда после белой слева
+      const pct = 100 / whites.length;
+      k.style.left = ((wi + 1) * pct - pct * 0.31).toFixed(3) + '%';
+      k.style.width = (pct * 0.62).toFixed(2) + '%';
+      bindKey(k, m);
+      kb.appendChild(k);
+    }
+  }
+
+  function bindKey(el, midi) {
+    keyEls.set(midi, el);
+    const down = (e) => {
+      e.preventDefault();
+      App.playPiano(midi);
+      el.classList.add('pressed');
+    };
+    const up = () => {
+      App.pianoUp(midi);
+      el.classList.remove('pressed');
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointerleave', up);
+  }
+
+  function pressPianoKey(midi) {
+    App.playPiano(midi);
+    const el = keyEls.get(midi);
+    if (el) {
+      el.classList.add('pressed');
+      setTimeout(() => { App.pianoUp(midi); el.classList.remove('pressed'); }, 450);
+    }
+  }
+
+  /* ---------- барабаны ---------- */
+
+  const padEls = {};
+
+  function buildPads() {
+    const grid = $('padGrid');
+    grid.innerHTML = '';
+    App.DRUMS.forEach((d, i) => {
+      const pad = document.createElement('div');
+      pad.className = 'pad';
+      pad.innerHTML = '<div class="key">' + (i + 1) + '</div><div class="name">' + d.name + '</div>';
+      pad.onclick = () => hitPad(i);
+      grid.appendChild(pad);
+      padEls[d.id] = pad;
+    });
+  }
+
+  function hitPad(i, at, vel) {
+    App.ensureAudio();
+    App.playDrum(App.DRUMS[i].id, at, vel);
+    const pad = padEls[App.DRUMS[i].id];
+    pad.classList.add('playing');
+    setTimeout(() => pad.classList.remove('playing'), 120);
+  }
+  App.hitPad = hitPad;
+
+  const seqCells = [];
+
+  function buildSeq() {
+    const grid = $('seqGrid');
+    grid.innerHTML = '';
+    seqCells.length = 0;
+    App.DRUMS.forEach((d, di) => {
+      const name = document.createElement('div');
+      name.className = 'seqname';
+      name.textContent = d.name;
+      grid.appendChild(name);
+      const row = [];
+      for (let st = 0; st < 16; st++) {
+        const c = document.createElement('div');
+        c.className = 'sq' + (st % 4 === 0 ? ' beat' : '');
+        c.onclick = () => {
+          const on = !App.state.grid[di][st];
+          App.state.grid[di][st] = on;
+          c.classList.toggle('on', on);
+        };
+        grid.appendChild(c);
+        row.push(c);
+      }
+      seqCells.push(row);
+    });
+  }
+
+  App.onSeqStep = function (step) {
+    if (!App.state.playing) return;
+    for (let d = 0; d < App.DRUMS.length; d++) {
+      for (let st = 0; st < 16; st++) {
+        seqCells[d][st].classList.toggle('now', st === step);
+      }
+    }
+  };
+
+  function seqRefresh() {
+    for (let d = 0; d < App.DRUMS.length; d++) {
+      for (let st = 0; st < 16; st++) {
+        seqCells[d][st].classList.toggle('on', App.state.grid[d][st]);
+      }
+    }
+  }
+
+  $('seqPlay').onclick = (e) => {
+    const on = App.seqToggle();
+    e.target.textContent = on ? '■ Стоп' : '▶︎ Играть';
+    if (!on) seqCells.forEach(row => row.forEach(c => c.classList.remove('now')));
+  };
+  $('bpmIn').oninput = (e) => {
+    App.state.bpm = +e.target.value;
+    $('bpmVal').textContent = App.state.bpm;
+    if (loopOn && selectedChord >= 0 && selPattern >= 0) {
+      App.patternRestart(App.GUITAR_CHORDS[selectedChord], currentPatternSteps());
+    }
+  };
+  $('clearSeq').onclick = () => {
+    App.state.grid.forEach(r => r.fill(false));
+    seqRefresh();
+  };
+
+  const PRESETS = {
+    rock: { kick: [0, 8, 10], snare: [4, 12], hhc: [0, 2, 4, 6, 8, 10, 12, 14], hho: [7, 15] },
+    boogie: { kick: [0, 3, 6, 8, 11], snare: [4, 12], hhc: [0, 2, 4, 6, 8, 10, 12, 14], tohi: [7], tolo: [14] },
+    club: { kick: [0, 4, 8, 12], clap: [4, 12], hhc: [0, 2, 6, 8, 10, 14], hho: [6, 14], tohi: [3, 11] },
+  };
+  document.querySelectorAll('#presetRow button').forEach(b => {
+    b.onclick = () => {
+      const p = PRESETS[b.dataset.preset];
+      App.state.grid.forEach(r => r.fill(false));
+      for (const id in p) {
+        const di = App.DRUMS.findIndex(x => x.id === id);
+        if (di >= 0) p[id].forEach(st => { App.state.grid[di][st] = true; });
+      }
+      seqRefresh();
+    };
+  });
+
+  /* ---------- мастер, визуализатор и запись ---------- */
+
+  $('masterVol').oninput = (e) => App.setMaster(e.target.value / 100);
+
+  let recTimerInt = null;
+  $('recBtn').onclick = () => {
+    if (!App.state.rec) {
+      App.recStart();
+      $('recBtn').classList.add('on');
+      recTimerInt = setInterval(() => {
+        const s = Math.floor(App.recSeconds());
+        $('recTime').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      }, 300);
+      toast('Запись пошла — играйте!');
+    } else {
+      const blob = App.recStop();
+      $('recBtn').classList.remove('on');
+      clearInterval(recTimerInt);
+      if (!blob) { toast('Ничего не записалось'); return; }
+      const a = document.createElement('a');
+      const d = new Date();
+      a.href = URL.createObjectURL(blob);
+      a.download = 'jambox-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') +
+        String(d.getDate()).padStart(2, '0') + '.wav';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('WAV готов — файл в загрузках');
+    }
+  };
+
+  function drawViz() {
+    requestAnimationFrame(drawViz);
+    const cv = $('viz');
+    if (!cv.getContext) return;
+    const g = cv.getContext && cv.getContext('2d');
+    if (!g) return;
+    const w = cv.width = cv.clientWidth || cv.width;
+    const h = cv.height = cv.clientHeight || cv.height;
+    g.clearRect(0, 0, w, h);
+    const an = App.analyser;
+    if (!an) return;
+    const bins = new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(bins);
+    const bars = 48;
+    const bw = w / bars;
+    for (let i = 0; i < bars; i++) {
+      const v = bins[Math.floor(i * bins.length / bars / 2)] / 255;
+      const bh = Math.max(2, v * h);
+      g.fillStyle = 'rgba(160,107,255,' + (0.25 + v * 0.6) + ')';
+      g.fillRect(i * bw + 1, h - bh, bw - 2, bh);
+    }
+  }
+
+  /* ---------- клавиатура ---------- */
+
+  const downKeys = new Set();
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea') return;
+    if (e.repeat) return;
+    const instr = App.state.instrument;
+    if (instr === 'piano') {
+      const midi = Object.keys(PIANO_KEYS).find(m => PIANO_KEYS[m] === e.code);
+      if (midi != null && !downKeys.has(+midi)) {
+        downKeys.add(+midi);
+        App.playPiano(+midi);
+        const el = keyEls.get(+midi);
+        if (el) el.classList.add('pressed');
+        e.preventDefault();
+        return;
+      }
+    }
+    const dg8 = /^Digit([1-8])$/.exec(e.code);
+    if (instr === 'drums' && dg8) {
+      hitPad(+dg8[1] - 1);
+      e.preventDefault();
+      return;
+    }
+    if (e.code === 'Space') {
+      if (instr !== 'drums' && instr !== 'piano' && selectedChord >= 0) {
+        strumChord(1);
+        e.preventDefault();
+      }
+      return;
+    }
+    const dg6 = /^Digit([1-6])$/.exec(e.code);
+    if (instr !== 'drums' && instr !== 'piano' && dg6) {
+      const s = instr === 'bass' ? { 1: 0, 2: 1, 3: 2, 4: 3 }[+dg6[1]] : +dg6[1] - 1;
+      if (s != null) {
+        App.playGuitarNote(instr, s, 0);
+        cellsFor(s, 0).forEach(flashCell);
+        e.preventDefault();
+      }
+    }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (App.state.instrument !== 'piano') return;
+    const midi = Object.keys(PIANO_KEYS).find(m => PIANO_KEYS[m] === e.code);
+    if (midi != null && downKeys.has(+midi)) {
+      downKeys.delete(+midi);
+      App.pianoUp(+midi);
+      const el = keyEls.get(+midi);
+      if (el) el.classList.remove('pressed');
+    }
+  });
+
+  /* ---------- запуск ---------- */
+
+  App.initAppData = function () {
+    buildPads();
+    buildSeq();
+    buildPatterns();
+    buildPiano();
+    showPanel('acoustic');
+    drawViz();
+  };
+  App.initAppData();
+})();
+
+</script>
+</body>
+</html>
